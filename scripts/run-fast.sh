@@ -96,7 +96,16 @@ run_one() {
     printf '%s\n' "$out" >"$FAST_LOG_DIR/$s.log" || { echo "FAILED $s (full log write)"; exec {lockfd}>&-; return 1; }
     # Keep every duplicate's full diagnostics as well as the canonical last log.
     case " $FAST_DUPLICATES " in
-      *" $s "*) printf '%s\n' "$out" >"$FAST_LOG_DIR/$s.$BASHPID.log" || { echo "FAILED $s (duplicate log write)"; exec {lockfd}>&-; return 1; };;
+      *" $s "*)
+        printf '%s\n' "$out" >"$FAST_LOG_DIR/$s.$BASHPID.log" || { echo "FAILED $s (duplicate log write)"; exec {lockfd}>&-; return 1; }
+        # Snapshot the literal harness receipt before releasing the suite lock.
+        # Missing/ambiguous identities or partial runs remain unauditable.
+        if [ -z "${HARNESS_ONLY:-}" ]; then
+          identity=$(node scripts/tt237-harness-identity.mjs "$s" 2>/dev/null) || identity=""
+          if [ -n "$identity" ] && [ -f "docs/test-results/$identity.json" ]; then
+            cp -- "docs/test-results/$identity.json" "$FAST_LOG_DIR/$s.$BASHPID.receipt.json" || { echo "FAILED $s (duplicate receipt snapshot)"; exec {lockfd}>&-; return 1; }
+          fi
+        fi;;
     esac
   fi
   if [ "$status" -ne 0 ] || echo "$out" | grep -qE "[1-9][0-9]* failed"; then echo "FAILED $s"; fi

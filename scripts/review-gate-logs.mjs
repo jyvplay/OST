@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import ts from "typescript";
 
@@ -23,7 +23,19 @@ assert.ok(resolve(pureRoot).startsWith(resolve(root) + sep), "pure primary logs 
 const names = key => {
   const value = new RegExp(`^${key}="([^"]+)"$`, "m").exec(source); assert.ok(value, `missing ${key}`); return value[1].split(/\s+/);
 };
-const runs = [...names("PURE").map(suite => ({ suite, lane: "pure" })), { suite: "tt126-regressions", lane: "serial" }, ...[...names("LANE_A"), ...names("LANE_B")].map(suite => ({ suite, lane: "serial" }))];
+const pureNames = names("PURE");
+const counts = new Map();
+for (const suite of pureNames) counts.set(suite, (counts.get(suite) ?? 0) + 1);
+const occurrence = new Map(), duplicateLogs = new Map(), files = readdirSync(pureRoot);
+for (const [suite, count] of counts) {
+  if (count < 2) continue;
+  assert.match(suite, /^[a-zA-Z0-9_-]+$/, "unsafe pure-suite name");
+  const prefix = `${suite}.`;
+  const matches = files.filter(file => file.startsWith(prefix) && /^\d+\.log$/.test(file.slice(prefix.length))).sort();
+  assert.equal(matches.length, count, `distinct duplicate logs required for ${suite}`);
+  duplicateLogs.set(suite, matches);
+}
+const runs = [...pureNames.map(suite => ({ suite, lane: "pure" })), { suite: "tt126-regressions", lane: "serial" }, ...[...names("LANE_A"), ...names("LANE_B")].map(suite => ({ suite, lane: "serial" }))];
 // Command filenames are not necessarily harness identities (image-engine →
 // image, vector-engine → vector). Read the single literal registration in the
 // actual suite source; never guess, accept a stale alternate, or rename receipts.
@@ -39,9 +51,20 @@ const receiptIdentity = suite => {
   visit(tree); assert.equal(found.length, 1, `exactly one harness identity is required: ${suite}`); return found[0];
 };
 const records = runs.map(run => {
-  const path = join(run.lane === "pure" ? pureRoot : root, `${run.suite}.log`), bytes = readFileSync(path), log = bytes.toString("utf8");
+  const duplicates = run.lane === "pure" ? duplicateLogs.get(run.suite) : undefined;
+  const n = occurrence.get(run.suite) ?? 0;
+  const filename = duplicates ? duplicates[n] : `${run.suite}.log`;
+  if (duplicates) occurrence.set(run.suite, n + 1);
+  const path = join(run.lane === "pure" ? pureRoot : root, filename), bytes = readFileSync(path), log = bytes.toString("utf8");
   assert.equal(log.includes("\0"), false, `sparse/corrupted suite log: ${path}`);
-  const receiptSuite = receiptIdentity(run.suite), snapshotPath = join(root, "receipts", `${receiptSuite}.json`), receiptPath = existsSync(snapshotPath) ? snapshotPath : `docs/test-results/${receiptSuite}.json`, receiptBytes = readFileSync(receiptPath), saved = JSON.parse(receiptBytes.toString("utf8"));
+  const receiptSuite = receiptIdentity(run.suite);
+  const suffix = duplicates ? `.${filename.slice(run.suite.length + 1, -4)}` : "";
+  const snapshotPath = join(root, "receipts", `${receiptSuite}${suffix}.json`);
+  // Duplicate occurrences must have individually captured receipts; never fall
+  // back to the shared final receipt, even after an earlier successful audit.
+  const original = duplicates ? join(pureRoot, `${run.suite}${suffix}.receipt.json`) : `docs/test-results/${receiptSuite}.json`;
+  if (duplicates) assert.ok(existsSync(original), `missing occurrence receipt: ${original}`);
+  const receiptPath = existsSync(snapshotPath) ? snapshotPath : original, receiptBytes = readFileSync(receiptPath), saved = JSON.parse(receiptBytes.toString("utf8"));
   assert.equal(saved.suite, receiptSuite); assert.ok(saved.results.length > 0, `empty harness result: ${run.suite}`);
   assert.ok(Date.parse(saved.at) >= Date.parse(metrics.startedAt) && Date.parse(saved.at) <= Date.parse(metrics.finishedAt), `historical result instead of this gate: ${run.suite}`);
   for (const test of saved.results) {
