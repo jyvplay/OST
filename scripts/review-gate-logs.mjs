@@ -63,7 +63,10 @@ const records = runs.map(run => {
   // Duplicate occurrences must have individually captured receipts; never fall
   // back to the shared final receipt, even after an earlier successful audit.
   const original = duplicates ? join(pureRoot, `${run.suite}${suffix}.receipt.json`) : `docs/test-results/${receiptSuite}.json`;
-  if (duplicates) assert.ok(existsSync(original), `missing occurrence receipt: ${original}`);
+  if (duplicates) {
+    assert.ok(existsSync(original), `missing occurrence receipt: ${original}`);
+    if (existsSync(snapshotPath)) assert.ok(readFileSync(snapshotPath).equals(readFileSync(original)), `occurrence receipt changed after audit: ${original}`);
+  }
   const receiptPath = existsSync(snapshotPath) ? snapshotPath : original, receiptBytes = readFileSync(receiptPath), saved = JSON.parse(receiptBytes.toString("utf8"));
   assert.equal(saved.suite, receiptSuite); assert.ok(saved.results.length > 0, `empty harness result: ${run.suite}`);
   assert.ok(Date.parse(saved.at) >= Date.parse(metrics.startedAt) && Date.parse(saved.at) <= Date.parse(metrics.finishedAt), `historical result instead of this gate: ${run.suite}`);

@@ -66,7 +66,15 @@ export function makeHarness(suite: string) {
    */
   const finish = () => {
     mkdirSync("docs/test-results", { recursive: true });
-    if (!only) writeIfChanged(`docs/test-results/${suite}.json`, JSON.stringify({ suite, at: new Date().toISOString(), results }, null, 2));
+    if (!only) {
+      const body = JSON.stringify({ suite, at: new Date().toISOString(), results }, null, 2);
+      writeIfChanged(`docs/test-results/${suite}.json`, body);
+      // An occurrence receipt is written by this finish call, not copied from
+      // the shared ledger. Exclusive creation prevents silently reusing a path.
+      if (process.env.FAST_RECEIPT_PATH && process.env.FAST_RECEIPT_SUITE === suite) {
+        writeFileSync(process.env.FAST_RECEIPT_PATH, body, { flag: "wx" });
+      }
+    }
     const failed = results.filter((r) => !r.pass);
     /**
      * Where the wall time went — merged from both branches (TT143 + main).

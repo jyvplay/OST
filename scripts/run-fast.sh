@@ -88,8 +88,16 @@ run_one() {
   local t0 t1 lockfd
   exec {lockfd}>"$FAST_LOCK_DIR/$s.lock" || { echo "FAILED $s (cannot open receipt lock)"; return 1; }
   flock -x -w "$FAST_LOCK_WAIT_SECONDS" "$lockfd" || { echo "FAILED $s (cannot acquire receipt lock)"; exec {lockfd}>&-; return 1; }
+  local identity="" receipt_path=""
+  case " $FAST_DUPLICATES " in
+    *" $s "*)
+      if [ -n "${FAST_LOG_DIR:-}" ] && [ -z "${HARNESS_ONLY:-}" ]; then
+        identity=$(node scripts/tt237-harness-identity.mjs "$s" 2>/dev/null) || identity=""
+        [ -n "$identity" ] && receipt_path="$FAST_LOG_DIR/$s.$BASHPID.receipt.json"
+      fi;;
+  esac
   t0=$(date +%s%N)
-  out=$(timeout 1200 node --use-system-ca --experimental-strip-types --no-warnings --import ./scripts/register-hook.mjs "scripts/$s.mts" 2>&1)
+  out=$(FAST_RECEIPT_SUITE="$identity" FAST_RECEIPT_PATH="$receipt_path" timeout 1200 node --use-system-ca --experimental-strip-types --no-warnings --import ./scripts/register-hook.mjs "scripts/$s.mts" 2>&1)
   status=$?
   t1=$(date +%s%N)
   if [ -n "${FAST_LOG_DIR:-}" ]; then
@@ -98,14 +106,9 @@ run_one() {
     case " $FAST_DUPLICATES " in
       *" $s "*)
         printf '%s\n' "$out" >"$FAST_LOG_DIR/$s.$BASHPID.log" || { echo "FAILED $s (duplicate log write)"; exec {lockfd}>&-; return 1; }
-        # Snapshot the literal harness receipt before releasing the suite lock.
+        # Only the harness's finish call creates this occurrence's receipt.
         # Missing/ambiguous identities or partial runs remain unauditable.
-        if [ -z "${HARNESS_ONLY:-}" ]; then
-          identity=$(node scripts/tt237-harness-identity.mjs "$s" 2>/dev/null) || identity=""
-          if [ -n "$identity" ] && [ -f "docs/test-results/$identity.json" ]; then
-            cp -- "docs/test-results/$identity.json" "$FAST_LOG_DIR/$s.$BASHPID.receipt.json" || { echo "FAILED $s (duplicate receipt snapshot)"; exec {lockfd}>&-; return 1; }
-          fi
-        fi;;
+        ;;
     esac
   fi
   if [ "$status" -ne 0 ] || echo "$out" | grep -qE "[1-9][0-9]* failed"; then echo "FAILED $s"; fi

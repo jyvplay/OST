@@ -22,6 +22,7 @@ try {
  await test('separate logs and receipts are independently required',{},()=>{
   for(const id of ['101','102']){writeFileSync(join(pure,`dupe.${id}.log`),body);writeFileSync(join(pure,`dupe.${id}.receipt.json`),saved('dupe'));}
   const ok=run();assert.equal(ok.status,0,ok.stdout+ok.stderr);const result=JSON.parse(readFileSync(output,'utf8'));const two=result.records.filter((r:{suite:string;lane:string})=>r.suite==='dupe'&&r.lane==='pure');assert.equal(two.length,2);assert.notEqual(two[0].path,two[1].path);assert.notEqual(two[0].receiptPath,two[1].receiptPath);
+  writeFileSync(join(pure,'dupe.102.receipt.json'),JSON.stringify({suite:'dupe',at,results:[{suite:'dupe',name:'different',pass:true}]}));const tampered=run();assert.notEqual(tampered.status,0,'re-audit must reject a changed occurrence receipt');
   rmSync(join(pure,'dupe.102.receipt.json'));const fail=run();assert.notEqual(fail.status,0,fail.stdout+fail.stderr);
   writeFileSync(join(pure,'dupe.102.receipt.json'),saved('dupe'));writeFileSync(join(pure,'dupe.102.log'),'1 passed, 0 failed\n');
   const changed=run();assert.notEqual(changed.status,0,'missing individual passing case line must fail audit');
