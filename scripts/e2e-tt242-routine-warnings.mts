@@ -13,13 +13,13 @@ try {
  for(let i=0;i<3;i++)await expect(row(i)).toHaveCount(1);
  await test('a successful unrelated toggle does not erase an earlier unconfirmed warning',{},async()=>{
   await fx.api('DELETE',`/api/routines?id=${ids[0]}`);
-  const failed=page.waitForResponse(r=>r.url().endsWith('/api/routines')&&r.request().method()==='PATCH');await row(0).getByRole('button',{name:'Disable',exact:true}).click();assert.equal((await failed).status(),404);await expect(warning(0)).toBeVisible();
+  const failed=page.waitForResponse(r=>r.url().endsWith('/api/routines')&&r.request().method()==='PATCH');await row(0).getByRole('button',{name:'Disable',exact:true}).click();assert.equal((await failed).status(),409);await expect(warning(0)).toBeVisible();
   await row(2).getByRole('button',{name:'Disable',exact:true}).click();await expect(row(2).getByRole('button',{name:'Enable',exact:true})).toBeVisible();
   await expect(warning(0)).toBeVisible();
  });
  await test('independent warnings survive and can be dismissed separately with keyboard',{},async()=>{
   await fx.api('DELETE',`/api/routines?id=${ids[1]}`);
-  const failed=page.waitForResponse(r=>r.url().endsWith('/api/routines')&&r.request().method()==='PATCH');await row(1).getByRole('button',{name:'Disable',exact:true}).click();assert.equal((await failed).status(),404);
+  const failed=page.waitForResponse(r=>r.url().endsWith('/api/routines')&&r.request().method()==='PATCH');await row(1).getByRole('button',{name:'Disable',exact:true}).click();assert.equal((await failed).status(),409);
   await expect(warning(0)).toBeVisible();await expect(warning(1)).toBeVisible();
   const dismiss=page.getByRole('button',{name:`Dismiss warning for ${names[0]} (id ${ids[0]})`,exact:false});await dismiss.focus();await dismiss.press('Enter');
   await expect(warning(0)).toHaveCount(0);await expect(warning(1)).toBeVisible();

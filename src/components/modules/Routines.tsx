@@ -251,7 +251,7 @@ export default function RoutinesModule(_: ModuleProps) {
               toggleLocks.current.add(r.id); setTogglingRoutines(previous => [...previous, r.id]);
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 12_000);
-              try { await api("/api/routines", { method: "PATCH", body: JSON.stringify({ id: r.id, enabled: !r.enabled }), signal: controller.signal }); }
+              try { await api("/api/routines", { method: "PATCH", body: JSON.stringify({ id: r.id, enabled: !r.enabled, expectedEnabled: r.enabled }), signal: controller.signal }); }
               catch {
                 const key = ++toggleErrorSequence.current;
                 setToggleErrors(previous => [...previous, { key, id: r.id, name: r.name }]);

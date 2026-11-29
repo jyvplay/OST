@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, routines } from "@/db/schema";
 
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const b = (await readJsonObject(req)) as ({ id?: number; enabled?: boolean }) | Response;
+  const b = (await readJsonObject(req)) as ({ id?: number; enabled?: boolean; expectedEnabled?: boolean }) | Response;
   if (b instanceof Response) return b;
   if (typeof b.id !== "number" || !Number.isInteger(b.id) || b.id < 1 || b.id > 2147483647) {
     return NextResponse.json({ ok: false, error: "id must be a positive 32-bit integer" }, { status: 400 });
@@ -46,10 +46,17 @@ export async function PATCH(req: NextRequest) {
   if (typeof b.enabled !== "boolean") {
     return NextResponse.json({ ok: false, error: "enabled must be a boolean" }, { status: 400 });
   }
-  // A successful response must correspond to an actual updated row. The
-  // predicate and returning clause are one SQL statement, not a read-then-write.
-  const [row] = await db.update(routines).set({ enabled: b.enabled }).where(eq(routines.id, b.id)).returning({ id: routines.id });
-  if (!row) return NextResponse.json({ ok: false, error: "routine not found" }, { status: 404 });
+  const conditional = Object.hasOwn(b, "expectedEnabled");
+  if (conditional && typeof b.expectedEnabled !== "boolean") {
+    return NextResponse.json({ ok: false, error: "expectedEnabled must be a boolean" }, { status: 400 });
+  }
+  // Optional compare-and-set protects clients against a different current
+  // enabled state. This is not a revision: true→false→true is undetectable.
+  const where = conditional ? and(eq(routines.id, b.id), eq(routines.enabled, b.expectedEnabled!)) : eq(routines.id, b.id);
+  const [row] = await db.update(routines).set({ enabled: b.enabled }).where(where).returning({ id: routines.id });
+  if (!row) return conditional
+    ? NextResponse.json({ ok: false, error: "routine missing or enabled state changed; refresh before retrying" }, { status: 409 })
+    : NextResponse.json({ ok: false, error: "routine not found" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
 
