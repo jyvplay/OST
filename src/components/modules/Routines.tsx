@@ -26,7 +26,8 @@ export default function RoutinesModule(_: ModuleProps) {
   const shell = useShell();
   const [rows, setRows] = useState<Routine[]>([]);
   const [routineQ, setRoutineQ] = useState("");
-  const [toggleError, setToggleError] = useState("");
+  const [toggleErrors, setToggleErrors] = useState<{ key: number; id: number; name: string }[]>([]);
+  const toggleErrorSequence = useRef(0);
   const [togglingRoutines, setTogglingRoutines] = useState<number[]>([]);
   const toggleLocks = useRef(new Set<number>());
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -208,7 +209,10 @@ export default function RoutinesModule(_: ModuleProps) {
       </Section>
 
       <Section title="Routines">
-        {toggleError ? <div role="alert">{toggleError}</div> : null}
+        {toggleErrors.map(issue => <div key={issue.key} className="fs-row" style={{ gap: 6 }}>
+          <div role="alert">{`Change to "${issue.name}" was not confirmed and may still complete. Check again later before retrying.`}</div>
+          <Btn variant="ghost" aria-label={`Dismiss warning for ${issue.name} (id ${issue.id}), notice ${issue.key}`} onClick={() => setToggleErrors(previous => previous.filter(item => item.key !== issue.key))}>Dismiss</Btn>
+        </div>)}
         <div className="fs-row" style={{ gap: 6 }}>
           <Btn variant="ghost" disabled={!rows.length} onClick={() => {
             const url = URL.createObjectURL(new Blob([exportRoutines(rows.map((r) => ({ name: r.name, actions: r.actions })))], { type: "application/json" }));
@@ -244,11 +248,14 @@ export default function RoutinesModule(_: ModuleProps) {
             <Btn variant="ghost" onClick={async () => { await post("/api/routines", { name: duplicateName(r.name, rows.map((x) => x.name)), trigger: r.trigger, triggerArg: r.triggerArg ?? "", actions: r.actions }); await load(); }} data-testid="routine-dup">Duplicate</Btn>
             <Btn variant="ghost" disabled={togglingRoutines.includes(r.id)} onClick={async () => {
               if (toggleLocks.current.has(r.id)) return;
-              toggleLocks.current.add(r.id); setTogglingRoutines(previous => [...previous, r.id]); setToggleError("");
+              toggleLocks.current.add(r.id); setTogglingRoutines(previous => [...previous, r.id]);
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 12_000);
-              try { await api("/api/routines", { method: "PATCH", body: JSON.stringify({ id: r.id, enabled: !r.enabled }), signal: controller.signal }); }
-              catch { setToggleError(`Change to "${r.name}" was not confirmed and may still complete. Check again later before retrying.`); }
+              try { await api("/api/routines", { method: "PATCH", body: JSON.stringify({ id: r.id, enabled: !r.enabled, expectedEnabled: r.enabled }), signal: controller.signal }); }
+              catch {
+                const key = ++toggleErrorSequence.current;
+                setToggleErrors(previous => [...previous, { key, id: r.id, name: r.name }]);
+              }
               finally {
                 clearTimeout(timer);
                 await load();
