@@ -2,7 +2,7 @@
 import { fz } from "@/lib/uiscale";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, fmtTime, patch, post } from "@/lib/api";
+import { api, fmtTime, post } from "@/lib/api";
 import { parseScript, ROUTINE_COMMANDS, type RoutineAction } from "@/lib/routines";
 import { exportRoutines, parseRoutineImport } from "@/lib/routine-io";
 import { useShell, type ModuleProps } from "../shell-context";
@@ -245,9 +245,12 @@ export default function RoutinesModule(_: ModuleProps) {
             <Btn variant="ghost" disabled={togglingRoutines.includes(r.id)} onClick={async () => {
               if (toggleLocks.current.has(r.id)) return;
               toggleLocks.current.add(r.id); setTogglingRoutines(previous => [...previous, r.id]); setToggleError("");
-              try { await patch("/api/routines", { id: r.id, enabled: !r.enabled }); }
-              catch { setToggleError(`Change to "${r.name}" was not confirmed. Refresh the list and check its state before retrying.`); }
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 12_000);
+              try { await api("/api/routines", { method: "PATCH", body: JSON.stringify({ id: r.id, enabled: !r.enabled }), signal: controller.signal }); }
+              catch { setToggleError(`Change to "${r.name}" was not confirmed and may still complete. Check again later before retrying.`); }
               finally {
+                clearTimeout(timer);
                 await load();
                 toggleLocks.current.delete(r.id); setTogglingRoutines(previous => previous.filter(id => id !== r.id));
               }
