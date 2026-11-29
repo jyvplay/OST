@@ -26,6 +26,9 @@ export default function RoutinesModule(_: ModuleProps) {
   const shell = useShell();
   const [rows, setRows] = useState<Routine[]>([]);
   const [routineQ, setRoutineQ] = useState("");
+  const [toggleError, setToggleError] = useState("");
+  const [togglingRoutines, setTogglingRoutines] = useState<number[]>([]);
+  const toggleLocks = useRef(new Set<number>());
   const [presets, setPresets] = useState<Preset[]>([]);
   const [presetError, setPresetError] = useState("");
   const [presetListError, setPresetListError] = useState("");
@@ -205,6 +208,7 @@ export default function RoutinesModule(_: ModuleProps) {
       </Section>
 
       <Section title="Routines">
+        {toggleError ? <div role="alert">{toggleError}</div> : null}
         <div className="fs-row" style={{ gap: 6 }}>
           <Btn variant="ghost" disabled={!rows.length} onClick={() => {
             const url = URL.createObjectURL(new Blob([exportRoutines(rows.map((r) => ({ name: r.name, actions: r.actions })))], { type: "application/json" }));
@@ -238,7 +242,16 @@ export default function RoutinesModule(_: ModuleProps) {
             </span>
             <Badge tone={r.enabled ? "ok" : "default"}>{r.enabled ? "enabled" : "off"}</Badge>
             <Btn variant="ghost" onClick={async () => { await post("/api/routines", { name: duplicateName(r.name, rows.map((x) => x.name)), trigger: r.trigger, triggerArg: r.triggerArg ?? "", actions: r.actions }); await load(); }} data-testid="routine-dup">Duplicate</Btn>
-            <Btn variant="ghost" onClick={async () => { await patch("/api/routines", { id: r.id, enabled: !r.enabled }); await load(); }}>{r.enabled ? "Disable" : "Enable"}</Btn>
+            <Btn variant="ghost" disabled={togglingRoutines.includes(r.id)} onClick={async () => {
+              if (toggleLocks.current.has(r.id)) return;
+              toggleLocks.current.add(r.id); setTogglingRoutines(previous => [...previous, r.id]); setToggleError("");
+              try { await patch("/api/routines", { id: r.id, enabled: !r.enabled }); }
+              catch { setToggleError(`Change to "${r.name}" was not confirmed. Refresh the list and check its state before retrying.`); }
+              finally {
+                await load();
+                toggleLocks.current.delete(r.id); setTogglingRoutines(previous => previous.filter(id => id !== r.id));
+              }
+            }}>{r.enabled ? "Disable" : "Enable"}</Btn>
             <Btn variant="ghost" data-testid="routine-rehearse" title="Rehearse: record the intent in the audit log and execute nothing"
               onClick={async () => {
                 // AU-01: the rehearsal goes through the same server path as a run
