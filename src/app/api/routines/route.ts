@@ -40,8 +40,16 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const b = (await readJsonObject(req)) as ({ id?: number; enabled?: boolean }) | Response;
   if (b instanceof Response) return b;
-  if (!b.id) return NextResponse.json({ ok: false, error: "id required" }, { status: 400 });
-  await db.update(routines).set({ enabled: Boolean(b.enabled) }).where(eq(routines.id, b.id));
+  if (typeof b.id !== "number" || !Number.isInteger(b.id) || b.id < 1 || b.id > 2147483647) {
+    return NextResponse.json({ ok: false, error: "id must be a positive 32-bit integer" }, { status: 400 });
+  }
+  if (typeof b.enabled !== "boolean") {
+    return NextResponse.json({ ok: false, error: "enabled must be a boolean" }, { status: 400 });
+  }
+  // A successful response must correspond to an actual updated row. The
+  // predicate and returning clause are one SQL statement, not a read-then-write.
+  const [row] = await db.update(routines).set({ enabled: b.enabled }).where(eq(routines.id, b.id)).returning({ id: routines.id });
+  if (!row) return NextResponse.json({ ok: false, error: "routine not found" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
 
