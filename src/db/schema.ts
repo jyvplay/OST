@@ -358,6 +358,7 @@ export const routines = pgTable("routines", {
   /** ordered list of registry commands: [{cmd:"open",arg:"files"}, ...] */
   actions: jsonb("actions").notNull().default([]),
   enabled: boolean("enabled").notNull().default(true),
+  generation: uuid("generation").notNull().defaultRandom(),
   lastRun: timestamp("last_run", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
