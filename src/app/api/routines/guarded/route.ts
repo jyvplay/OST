@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
     WHERE t.tgrelid = 'public.routines'::regclass
       AND t.tgname = 'ost_routine_generation_guard'
       AND NOT t.tgisinternal AND t.tgtype = 23 AND t.tgenabled IN ('O', 'A')
+      AND t.tgqual IS NULL AND t.tgnargs = 0 AND t.tgattr::text = ''
       AND t.tgfoid = to_regprocedure('public.ost_routine_generation_guard_fn()')
   )`;
   const [row] = await db.update(routines).set({ enabled: b.enabled })
