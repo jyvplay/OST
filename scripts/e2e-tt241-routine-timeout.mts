@@ -13,7 +13,7 @@ try {
  await test('a real blocked update times out, warns, and can still commit later',{},async()=>{
   await db.query('BEGIN');locked=true;await db.query('SELECT id FROM routines WHERE id=$1 FOR UPDATE',[id]);
   try {
-   const pending=page.waitForRequest(r=>r.url().endsWith('/api/routines') && r.method()==='PATCH');
+   const pending=page.waitForRequest(r=>r.url().endsWith('/api/routines/guarded') && r.method()==='POST');
    await row.getByRole('button',{name:'Disable',exact:true}).click();await pending;
    // PostgreSQL confirms another session is waiting on this transaction, not a fabricated network response.
    await expect.poll(async()=>Number((await db.query('SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',[db.processID])).rows[0].n),{timeout:5000}).toBeGreaterThan(0);

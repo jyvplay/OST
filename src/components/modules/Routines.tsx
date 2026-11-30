@@ -14,7 +14,7 @@ import { parseAutomationRequest, dryRun, issueToken, redeemToken } from "@/lib/a
 import { validateRoutineTrigger } from "@/lib/routine-trigger";
 import { RoutineGuardPanel } from "../tt145-panels";
 
-interface Routine { id: number; name: string; trigger: string; triggerArg: string; actions: RoutineAction[]; enabled: boolean; lastRun: string | null }
+interface Routine { id: number; name: string; trigger: string; triggerArg: string; actions: RoutineAction[]; enabled: boolean; generation?: string; lastRun: string | null }
 interface Preset { id: string; name: string; windows: number; updatedAt: string; generation?: string }
 
 /**
@@ -234,6 +234,7 @@ export default function RoutinesModule(_: ModuleProps) {
         </div>
         {rows.length ? <input className="fs-input" type="search" placeholder="Search routines" aria-label="Search routines" value={routineQ} onChange={(e) => setRoutineQ(e.target.value)} data-testid="routines-search" /> : null}
         {rows.length === 0 ? <Empty title="No routines" glyph="repeat" /> : null}
+        {rows.some(r => !r.generation) ? <div role="alert">Routine toggles unavailable: update the server to use the change guard.</div> : null}
         {filterRoutines(rows.map((r) => ({ r, name: r.name, actions: JSON.stringify(r.actions) })), routineQ).map(({ r }) => (
           <div key={r.id} className="fs-row" style={{ justifyContent: "space-between", gap: 8 }}>
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -246,12 +247,12 @@ export default function RoutinesModule(_: ModuleProps) {
             </span>
             <Badge tone={r.enabled ? "ok" : "default"}>{r.enabled ? "enabled" : "off"}</Badge>
             <Btn variant="ghost" onClick={async () => { await post("/api/routines", { name: duplicateName(r.name, rows.map((x) => x.name)), trigger: r.trigger, triggerArg: r.triggerArg ?? "", actions: r.actions }); await load(); }} data-testid="routine-dup">Duplicate</Btn>
-            <Btn variant="ghost" disabled={togglingRoutines.includes(r.id)} onClick={async () => {
-              if (toggleLocks.current.has(r.id)) return;
+            <Btn variant="ghost" disabled={!r.generation || togglingRoutines.includes(r.id)} onClick={async () => {
+              if (!r.generation || toggleLocks.current.has(r.id)) return;
               toggleLocks.current.add(r.id); setTogglingRoutines(previous => [...previous, r.id]);
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 12_000);
-              try { await api("/api/routines", { method: "PATCH", body: JSON.stringify({ id: r.id, enabled: !r.enabled, expectedEnabled: r.enabled }), signal: controller.signal }); }
+              try { await api("/api/routines/guarded", { method: "POST", body: JSON.stringify({ id: r.id, enabled: !r.enabled, generation: r.generation }), signal: controller.signal }); }
               catch {
                 const key = ++toggleErrorSequence.current;
                 setToggleErrors(previous => [...previous, { key, id: r.id, name: r.name }]);

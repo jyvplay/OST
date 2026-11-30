@@ -16,7 +16,7 @@ try {
   rows=await fx.api('GET','/api/routines');assert.equal(rows.rows.find(r=>r.id===id)?.enabled,true);
  });
  await test('deleted row is not reported as toggled and uncertainty remains visible after refresh',{},async()=>{
-  await fx.api('DELETE',`/api/routines?id=${id}`);const response=page.waitForResponse(r=>r.url().endsWith('/api/routines')&&r.request().method()==='PATCH');
+  await fx.api('DELETE',`/api/routines?id=${id}`);const response=page.waitForResponse(r=>r.url().endsWith('/api/routines/guarded')&&r.request().method()==='POST');
   await row.getByRole('button',{name:'Disable',exact:true}).click();assert.equal((await response).status(),409);
   await expect(page.getByRole('alert').filter({hasText:`Change to "${name}" was not confirmed`})).toBeVisible();await expect(row).toHaveCount(0);
  });
