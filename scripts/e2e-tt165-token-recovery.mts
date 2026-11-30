@@ -23,10 +23,10 @@ try{
  await test('failed initial listing is not described as empty and can be retried',{},async()=>{
   const anchor=await mint(`${tag}-initial`);await fx.windows('routines');const ctx=await fx.context();
   try {const page=await ctx.newPage();let fail=true;
-   await page.route('**/api/automation/tokens',async route=>{if(fail&&route.request().method()==='GET'){fail=false;await route.abort('failed');}else await route.continue();});
+   await page.route('**/api/automation/tokens',async route=>{if(fail&&route.request().method()==='GET'){await route.abort('failed');}else await route.continue();});
    await fx.ready(page,'routines'); const warning=page.getByTestId('automation-list-error');await warning.waitFor();
    assert.equal(await page.getByText(/No tokens\. Nothing outside/).count(),0);
-   await warning.getByRole('button',{name:'Retry token list'}).click();await warning.waitFor({state:'hidden'});
+   fail=false;await warning.getByRole('button',{name:'Retry token list'}).click();await warning.waitFor({state:'hidden'});
    const search=page.getByRole('searchbox',{name:'Search automation tokens'});await search.fill(anchor);await page.locator(`[data-token-id="${anchor}"]`).waitFor();
   }finally{await ctx.close();}
  });
@@ -46,18 +46,18 @@ try{
  await test('older successful listing cannot mask a newer failed refresh',{},async()=>{
   await fx.windows('routines');const ctx=await fx.context();
   let release!:()=>void, captured!:()=>void, delivered!:()=>void;
-  const held=new Promise<void>(r=>release=r), gotOld=new Promise<void>(r=>captured=r), oldDelivered=new Promise<void>(r=>delivered=r);let count=0;
+  const held=new Promise<void>(r=>release=r), gotOld=new Promise<void>(r=>captured=r), oldDelivered=new Promise<void>(r=>delivered=r);let count=0,failNew=true;
   try{const page=await ctx.newPage();await page.route('**/api/automation/tokens',async route=>{
    if(route.request().method()!=='GET'){await route.continue();return;}
    count++;if(count===1){const response=await route.fetch();captured();await held;await route.fulfill({response});delivered();}
-   else if(count===2) await route.abort('failed'); else await route.continue();
+   else if(failNew) await route.abort('failed'); else await route.continue();
   });
    await fx.ready(page,'routines');await gotOld;
    const post=page.waitForResponse(r=>r.url().endsWith('/api/automation/tokens')&&r.request().method()==='POST');
    await page.getByTestId('automation-mint').click();const res=await post;assert.equal(res.status(),201);const minted=await res.json() as {id:string};ids.push(minted.id);
    const warning=page.getByTestId('automation-list-error');await warning.waitFor();release();await oldDelivered;await page.waitForTimeout(500);
    assert.equal(await warning.isVisible(),true);assert.equal(await page.getByText(/No tokens\. Nothing outside/).count(),0);
-   await warning.getByRole('button',{name:'Retry token list'}).click();await warning.waitFor({state:'hidden'});
+   failNew=false;await warning.getByRole('button',{name:'Retry token list'}).click();await warning.waitFor({state:'hidden'});
    const search=page.getByRole('searchbox',{name:'Search automation tokens'});await search.fill(minted.id);await page.locator(`[data-token-id="${minted.id}"]`).waitFor();
    assert.equal(await page.getByTestId('automation-token').isVisible(),true);
   }finally{release();await ctx.close();}

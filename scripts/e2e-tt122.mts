@@ -84,7 +84,7 @@ await test("NT-06/MD-11/CK-06: bundle export lands in Files; loop toggles the el
   const clock = await openModule("clock");
   await clock.page.getByRole("button", { name: "Start stopwatch" }).click();
   await clock.page.waitForTimeout(1300);
-  await clock.page.getByRole("button", { name: "Lap" }).click();
+  await clock.page.getByRole("button", { name: "Lap", exact: true }).click();
   await clock.page.waitForFunction(() => document.querySelector('[data-testid="clock-copy-laps"]') !== null);
   await clock.context.close();
 });
