@@ -211,20 +211,26 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
         encRef.current = null; setLocked(false);
         try { const r = await post<{ ok: boolean; workbook: WorkbookJson }>("/api/sheet", { op: "importXlsx", path }); wb = workbookFromJson(r.workbook); }
         catch (e) {
+          // An obsolete load must not enqueue a password dialog or mutate
+          // protection state after a path change, unmount, or effect replay.
+          if (!alive) return;
           const msg = String((e as Error).message);
           if (/OLE\/CFB container/.test(msg)) {
             // TT47: password-protected .xlsx — fetch the container, decrypt on this device, import the decrypted package
             encRef.current = { ...lockedProtection(path), plain: null }; // set first: a cancelled/failed open must never save plaintext over it
             try {
               const n = await api<{ node: { content: string; encoding?: string } }>(`/api/fs?op=read&path=${encodeURIComponent(path)}`);
+              if (!alive) return;
               const raw = Uint8Array.from(atob(n.node.content), (c) => c.charCodeAt(0));
               const u = isEncryptedOffice(raw) ? await unlockOffice(raw, path.split("/").pop() ?? "workbook.xlsx") : null;
+              if (!alive) return;
               if (u) {
                 const r = await post<{ ok: boolean; workbook: WorkbookJson }>("/api/sheet", { op: "importXlsx", base64: toBase64(u.bytes) });
+                if (!alive) return;
                 wb = workbookFromJson(r.workbook); encRef.current = { ...lockedProtection(path), password: u.password, plain: u.bytes }; setLocked(true);
                 setStatus(`Opened password-protected workbook (${u.method}${u.integrity === "verified" ? ", integrity verified" : ""}) — saves stay encrypted with the same password`);
               } else shell.toast(isEncryptedOffice(raw) ? "Not opened: the workbook is password-protected and no password was entered." : `Could not import .xlsx: ${msg}`, "warn");
-            } catch (e2) { shell.toast(`Could not open the protected workbook: ${String((e2 as Error).message)}`, "bad"); }
+            } catch (e2) { if (alive) shell.toast(`Could not open the protected workbook: ${String((e2 as Error).message)}`, "bad"); }
           } else shell.toast(`Could not import .xlsx: ${msg}`, "bad");
         }
       } else if (path) {
@@ -232,7 +238,7 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
           const r = await api<{ node: { content: string } }>(`/api/fs?op=read&path=${encodeURIComponent(path)}`);
           const data = JSON.parse(r.node.content) as WorkbookJson & { name?: string; cells?: { ref: string; input: string }[] };
           wb = workbookFromJson(data.sheets ? data : { sheets: [{ name: data.name ?? "Sheet1", cells: data.cells ?? [] }] });
-        } catch { shell.toast("Starting a new workbook (the selected path was empty or not a Fusion workbook).", "info"); loadSample(wb); }
+        } catch { if (!alive) return; shell.toast("Starting a new workbook (the selected path was empty or not a Fusion workbook).", "info"); loadSample(wb); }
       } else loadSample(wb);
       if (!alive) return;
       wb.recalculate(); setWorkbook(wb); setActive(wb.sheets.keys().next().value ?? "Sheet1"); setRev((r) => r + 1); setLoaded(true);
