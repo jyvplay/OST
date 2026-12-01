@@ -23,6 +23,8 @@ export interface AskOptions {
   detail?: string;
   fields: AskField[];
   okLabel?: string;
+  /** Cancel only this request when its owner becomes obsolete. */
+  signal?: AbortSignal;
   /** Return an error message to keep the dialog open, or null/"" to accept. */
   validate?: (values: Record<string, string>) => string | null | undefined;
 }
@@ -44,7 +46,7 @@ export const MAX_VALUE = 4096;
 /** Ask for several values in one dialog. Resolves null on cancel. */
 export function askForm(opts: AskOptions): Promise<Record<string, string> | null> {
   const fields = (opts.fields ?? []).filter((f) => f && f.name).slice(0, 6);
-  if (!fields.length) return Promise.resolve(null);
+  if (!fields.length || opts.signal?.aborted) return Promise.resolve(null);
   // A runaway caller can't stack an unbounded pile of modals: extra requests are refused (as if cancelled).
   if (queue.length >= MAX_QUEUE) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -52,8 +54,12 @@ export function askForm(opts: AskOptions): Promise<Record<string, string> | null
       id: ++seq, title: String(opts.title || fields[0].label).slice(0, 200), detail: String(opts.detail ?? "").slice(0, 600),
       fields: fields.map((f) => ({ ...f, def: String(f.def ?? "").slice(0, MAX_VALUE) })), okLabel: opts.okLabel || "OK", validate: opts.validate,
     };
-    queue = [...queue, { req, settle: resolve }];
-    emit();
+    const onAbort = () => { answerAsk(req.id, null); };
+    const settle: Settle = value => { opts.signal?.removeEventListener("abort", onAbort); resolve(value); };
+    queue = [...queue, { req, settle }];
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    if (opts.signal?.aborted) onAbort();
+    else emit();
   });
 }
 
@@ -72,10 +78,10 @@ export function askConfirm(opts: { title: string; detail?: string; okLabel?: str
 }
 
 /** Drop-in replacement for prompt(label, def): resolves to the entered text ("" allowed) or null on cancel. */
-export async function askText(label: string, def = "", opts: { secret?: boolean; validate?: (v: string) => string | null | undefined; okLabel?: string; detail?: string; title?: string; placeholder?: string } = {}): Promise<string | null> {
+export async function askText(label: string, def = "", opts: { secret?: boolean; validate?: (v: string) => string | null | undefined; okLabel?: string; detail?: string; title?: string; placeholder?: string; signal?: AbortSignal } = {}): Promise<string | null> {
   const v = opts.validate;
   const r = await askForm({
-    title: opts.title ?? label, detail: opts.detail, okLabel: opts.okLabel,
+    title: opts.title ?? label, detail: opts.detail, okLabel: opts.okLabel, signal: opts.signal,
     fields: [{ name: "value", label, def, secret: opts.secret, placeholder: opts.placeholder }],
     validate: v ? (vals) => v(vals.value ?? "") : undefined,
   });
@@ -111,9 +117,11 @@ export function answerAsk(id: number, values: Record<string, string> | null): st
     for (const f of req.fields) clean[f.name] = String(values[f.name] ?? "").slice(0, MAX_VALUE);
     let err: string | null | undefined = null;
     try { err = req.validate?.(clean); } catch (e) { err = (e as Error).message || "invalid"; }
+    // A validator can synchronously abort or otherwise settle its own request.
+    if (!queue.some(entry => entry.req.id === id)) return "";
     if (err) return String(err);
   }
-  queue = queue.filter((_, j) => j !== i);
+  queue = queue.filter(entry => entry.req.id !== id);
   emit();
   settle(clean);
   return "";
