@@ -204,6 +204,7 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
   /* ------------------------------------------------------------ load */
   useEffect(() => {
     let alive = true;
+    const loadOwner = new AbortController();
     (async () => {
       let wb = new Workbook();
       renamesRef.current = {};
@@ -222,7 +223,7 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
               const n = await api<{ node: { content: string; encoding?: string } }>(`/api/fs?op=read&path=${encodeURIComponent(path)}`);
               if (!alive) return;
               const raw = Uint8Array.from(atob(n.node.content), (c) => c.charCodeAt(0));
-              const u = isEncryptedOffice(raw) ? await unlockOffice(raw, path.split("/").pop() ?? "workbook.xlsx") : null;
+              const u = isEncryptedOffice(raw) ? await unlockOffice(raw, path.split("/").pop() ?? "workbook.xlsx", loadOwner.signal) : null;
               if (!alive) return;
               if (u) {
                 const r = await post<{ ok: boolean; workbook: WorkbookJson }>("/api/sheet", { op: "importXlsx", base64: toBase64(u.bytes) });
@@ -243,7 +244,7 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
       if (!alive) return;
       wb.recalculate(); setWorkbook(wb); setActive(wb.sheets.keys().next().value ?? "Sheet1"); setRev((r) => r + 1); setLoaded(true);
     })();
-    return () => { alive = false; };
+    return () => { alive = false; loadOwner.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 

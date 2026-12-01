@@ -41,11 +41,11 @@ export { isEncryptedOffice };
 export const MAX_ENCRYPTED_BYTES = 64 << 20;
 
 /** Resolves to the decrypted package bytes, or null when the user cancels. */
-export async function unlockOffice(bytes: Uint8Array, name: string): Promise<{ bytes: Uint8Array; method: string; integrity: string; password: string } | null> {
+export async function unlockOffice(bytes: Uint8Array, name: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; method: string; integrity: string; password: string } | null> {
   if (bytes.length > MAX_ENCRYPTED_BYTES) throw new Error(`${name} is larger than the ${MAX_ENCRYPTED_BYTES >> 20} MB limit for encrypted files`);
   let result: { bytes: Uint8Array; method: string; integrity: string; password: string } | null = null;
   const pw = await askText("Password", "", {
-    secret: true, title: `"${name}" is password-protected`, okLabel: "Open",
+    secret: true, signal, title: `"${name}" is password-protected`, okLabel: "Open",
     detail: "Enter the password to open it. It is checked and the file decrypted on this device only — the password is never sent or stored.",
     validate: (v) => {
       if (!v) return "Enter the password.";
