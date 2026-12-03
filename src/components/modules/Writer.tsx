@@ -477,24 +477,27 @@ export default function WriterModule({ win }: ModuleProps) {
   useEffect(() => { savedHook.current = life.saved; }, [life.saved]);
   const recovery = useRecoveryOffer("writer", path, loaded);
   const restoreDraft = async () => {
+    const signal = recovery.ownerSignal(); if (!signal || signal.aborted) return;
     const o = recovery.take(); if (!o) return;
     const name = path ? path.split("/").pop()! : "Untitled.docx";
     const prev = encRef.current;
     try {
       let bytes: Uint8Array; let pw: string | null = null;
       if (o.draft.encoding === "sealed") {
-        const r = await openSealedWithPrompt(o.draft.payload, prev?.password ?? null, name);
+        const r = await openSealedWithPrompt(o.draft.payload, prev?.password ?? null, name, signal);
+        if (signal.aborted) return;
         if (!r) { recovery.untake(o); return; }
         bytes = r.bytes; pw = r.password;
       } else bytes = fromB64(o.draft.payload);
-      await loadBytes(bytes, name, path);
+      await loadBytes(bytes, name, path, signal);
+      if (signal.aborted) return;
       // TT70: restoring never weakens the file's protection. loadBytes saw plaintext and cleared it, so put it back:
       // the file's current protection wins; an unprotected file adopts the password the draft was sealed with.
       encRef.current = restoredProtection(prev, pw, path);
       setLocked(!!encRef.current?.password);
       setDirty(true); bump();
       setStatus(`Restored the recovery draft from ${o.at} — not saved yet${o.stale ? " (the file had changed since the draft)" : ""}`);
-    } catch (e) { shell.toast(`Could not restore the draft: ${(e as Error).message}`, "bad"); }
+    } catch (e) { if (!signal.aborted) shell.toast(`Could not restore the draft: ${(e as Error).message}`, "bad"); }
   };
   useEffect(() => {
     if (!autosave || !dirty || !path.toLowerCase().endsWith(".docx") || (encRef.current && !encRef.current.password)) return;
