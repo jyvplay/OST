@@ -106,6 +106,13 @@ export function useRecoveryOffer(kind: DocKind, path: string, ready: boolean) {
   // must never show a different document's recovery offer.
   const key = JSON.stringify([kind, path]);
   const [result, setResult] = useState<{ key: string; offer: Offer | null } | null>(null);
+  const owner = useRef<{ key: string; controller: AbortController } | null>(null);
+  useEffect(() => {
+    const current = { key, controller: new AbortController() };
+    owner.current = current;
+    return () => { current.controller.abort(); if (owner.current === current) owner.current = null; };
+  }, [key]);
+  const ownerSignal = useCallback(() => owner.current?.key === key ? owner.current.controller.signal : null, [key]);
   const offer = result?.key === key ? result.offer : null;
   useEffect(() => {
     if (!ready) { setResult(null); return; }
@@ -126,7 +133,7 @@ export function useRecoveryOffer(kind: DocKind, path: string, ready: boolean) {
   const take = useCallback(() => { const o = offer; setOffer(null); return o; }, [offer, setOffer]);
   /** put a taken offer back (the user cancelled a step of the restore, e.g. the password prompt of a sealed draft) */
   const untake = useCallback((o: Offer) => setOffer(o), [setOffer]);
-  return { offer, discard, take, untake, checked: ready && result?.key === key };
+  return { offer, discard, take, untake, ownerSignal, checked: ready && result?.key === key };
 }
 
 export function RecoveryBanner({ offer, onRestore, onDiscard }: { offer: Offer | null; onRestore: () => void; onDiscard: () => void }) {
@@ -150,7 +157,8 @@ export function RecoveryBanner({ offer, onRestore, onDiscard }: { offer: Offer |
  * that fails — the password was changed since the draft — asks in the app's masked dialog, checking each attempt on
  * this device. null = cancelled. A damaged draft throws (it must not be mistaken for a wrong password).
  */
-export async function openSealedWithPrompt(payload: string, known: string | null, name: string): Promise<{ bytes: Uint8Array; password: string } | null> {
+export async function openSealedWithPrompt(payload: string, known: string | null, name: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; password: string } | null> {
+  if (signal?.aborted) return null;
   if (known) {
     const r = openSealedDraft(payload, known);
     if (r.ok) return { bytes: r.bytes, password: known };
@@ -158,7 +166,7 @@ export async function openSealedWithPrompt(payload: string, known: string | null
   }
   let got: { bytes: Uint8Array; password: string } | null = null;
   const pw = await askText("Password", "", {
-    secret: true, okLabel: "Restore", title: `The recovery draft of "${name}" is password-protected`,
+    signal, secret: true, okLabel: "Restore", title: `The recovery draft of "${name}" is password-protected`,
     detail: "It was sealed with the document's password at the time of the draft. Enter that password to restore it — it is checked on this device only.",
     validate: (v) => {
       if (!v) return "Enter the password.";

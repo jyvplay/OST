@@ -338,13 +338,15 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
   useEffect(() => { savedHook.current = life.saved; }, [life.saved]);
   const recovery = useRecoveryOffer("sheet", path, loaded);
   const restoreDraft = async () => {
+    const signal = recovery.ownerSignal(); if (!signal || signal.aborted) return;
     const o = recovery.take(); if (!o) return;
     try {
       let text = o.draft.payload; let pw: string | null = null;
       if (o.draft.encoding === "sealed") {
-        const r = await openSealedWithPrompt(o.draft.payload, encRef.current?.password ?? null, path ? path.split("/").pop()! : "Untitled workbook");
+        const r = await openSealedWithPrompt(o.draft.payload, encRef.current?.password ?? null, path ? path.split("/").pop()! : "Untitled workbook", signal);
+        if (signal.aborted) return;
         if (!r) { recovery.untake(o); return; }
-        text = await unpackDraftText(r.bytes); pw = r.password;
+        text = await unpackDraftText(r.bytes); if (signal.aborted) return; pw = r.password;
       }
       const d = JSON.parse(text) as { workbook: WorkbookJson; renames?: Record<string, string>; active?: string };
       pushUndo();
@@ -356,7 +358,7 @@ export default function SpreadsheetModule({ win }: ModuleProps) {
       if (np !== prev && np) { encRef.current = { ...np, plain: prev?.plain ?? null }; setLocked(true); }
       setRev((x) => x + 1); setDirty(true);
       setStatus(`restored the recovery draft from ${o.at} — not saved yet${o.stale ? " (the file had changed since the draft)" : ""}`);
-    } catch (e) { shell.toast(`Could not restore the draft: ${(e as Error).message}`, "bad"); }
+    } catch (e) { if (!signal.aborted) shell.toast(`Could not restore the draft: ${(e as Error).message}`, "bad"); }
   };
   const exportXlsx = async () => {
     const dest = (path || "/Documents/workbook").replace(/\.(fworkbook|fsheet|xlsx)$/i, "") + ".xlsx";
