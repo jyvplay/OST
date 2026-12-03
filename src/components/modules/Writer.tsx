@@ -370,18 +370,21 @@ export default function WriterModule({ win }: ModuleProps) {
   };
 
   /* ------------------------------------------------------------ load / save */
-  const loadBytes = useCallback(async (bytes: Uint8Array, name: string, srcPath = "") => {
+  const loadBytes = useCallback(async (bytes: Uint8Array, name: string, srcPath = "", signal?: AbortSignal) => {
+    if (signal?.aborted) return;
     let enc = "";
     if (isEncryptedOffice(bytes)) {
       // TT47: password-protected .docx — decrypted on this device (MS-OFFCRYPTO Agile/Standard); TT48: saves re-encrypt
       encRef.current = lockedProtection(srcPath); // set first: even a cancelled/failed open must never save plaintext over it
-      const u = await unlockOffice(bytes, name);
+      const u = await unlockOffice(bytes, name, signal);
+      if (signal?.aborted) return;
       if (!u) throw new Error("it is password-protected and no password was entered");
       encRef.current = { ...encRef.current, password: u.password };
       bytes = u.bytes; enc = ` · password-protected (${u.method}${u.integrity === "verified" ? ", integrity verified" : ""}) — saves stay encrypted with the same password`;
     } else encRef.current = null;
     setLocked(!!encRef.current?.password);
     const d = await readWord(bytes, name);
+    if (signal?.aborted) return;
     docRef.current = d; undo.current = []; redo.current = [];
     const fid = fidelity(d);
     setStatus(`Opened ${name} · lossless engine${fid ? ` · view-only: ${fid}` : ""}${d.warnings.length ? ` · ${d.warnings.length} warning(s)` : ""}${enc}`);
@@ -391,12 +394,13 @@ export default function WriterModule({ win }: ModuleProps) {
 
   useEffect(() => {
     let live = true;
+    const owner = new AbortController();
     (async () => {
       try {
         if (path.toLowerCase().endsWith(".docx")) {
           const r = await api<{ node: { content: string; encoding?: string } }>(`/api/fs?op=read&path=${encodeURIComponent(path)}`);
           const bytes = r.node.encoding === "base64" ? fromB64(r.node.content) : new TextEncoder().encode(r.node.content);
-          if (live) await loadBytes(bytes, path.split("/").pop() ?? "document.docx", path);
+          if (live) await loadBytes(bytes, path.split("/").pop() ?? "document.docx", path, owner.signal);
           return;
         }
         const d = await blankWord(path ? path.split("/").pop()!.replace(/\.[^.]+$/, "") : "Untitled");
@@ -404,6 +408,7 @@ export default function WriterModule({ win }: ModuleProps) {
           // legacy native format (TT≤45): JSON { title, blocks:[{kind:"paragraph",style,runs}|{kind:"table",rows}] }
           try {
             const r = await api<{ node: { content: string } }>(`/api/fs?op=read&path=${encodeURIComponent(path)}`);
+            if (!live) return;
             importLegacy(d, JSON.parse(r.node.content));
             setStatus("Opened legacy .fdoc — Save writes a .docx alongside it");
           } catch { /* new file */ }
@@ -412,11 +417,12 @@ export default function WriterModule({ win }: ModuleProps) {
         docRef.current = d; setLoaded(true); bump();
         setDocGen((g) => g + 1);
       } catch (e) {
+        if (!live) return;
         shell.toast(`Could not open document: ${String((e as Error).message)}`, "bad");
-        const d = await blankWord(); docRef.current = d; setLoaded(true); bump(); setDocGen((g) => g + 1);
+        const d = await blankWord(); if (!live) return; docRef.current = d; setLoaded(true); bump(); setDocGen((g) => g + 1);
       }
     })();
-    return () => { live = false; };
+    return () => { live = false; owner.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
