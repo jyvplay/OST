@@ -38,6 +38,17 @@ export function replaceAll(text: string, query: string, replacement: string, cas
   return { text: parts.join(""), count: matches.length };
 }
 
+/** Replace an exactly selected match; otherwise retain the historical first-match
+ * behavior. The caller can restore the returned caret after updating its buffer. */
+export function replaceSelectedOrFirst(text: string, query: string, replacement: string, start: number, end: number, caseSensitive = false): { text: string; count: number; index: number; caret: number } {
+  const matches = findMatches(text, query, caseSensitive);
+  if (!matches.length) return { text, count: 0, index: 0, caret: start };
+  const selected = matches.findIndex((m) => m.index === start && m.index + m.length === end);
+  const index = selected < 0 ? 0 : selected;
+  const match = matches[index];
+  return { text: text.slice(0, match.index) + replacement + text.slice(match.index + match.length), count: matches.length, index: index + 1, caret: match.index + replacement.length };
+}
+
 /** Replace only the nth match (1-based, as shown in the find bar). */
 export function replaceOne(text: string, query: string, replacement: string, n: number, caseSensitive = false): { text: string; count: number } {
   const matches = findMatches(text, query, caseSensitive);
