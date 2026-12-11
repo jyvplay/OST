@@ -15,10 +15,8 @@
  *  - delimiter auto-detection that scores candidates on *consistency of field
  *    count per row* rather than on frequency, because a text column full of
  *    semicolons otherwise wins,
- *  - spreadsheet formula injection on export: a cell that begins with = + - @
- *    TAB CR is prefixed so an opened-in-Excel file cannot execute it. The guard
- *    is applied on write, is reversible (`unescapeFormulaCell`), and is reported
- *    per cell so round-tripping our own file is exact.
+ *  - a limited spreadsheet formula guard on export; see INJECTION_PREFIX for
+ *    the known gaps. It is not a comprehensive spreadsheet security boundary.
  *
  * Deliberately not implemented: type inference (dates/numbers stay strings),
  * multi-line comment handling, and any locale-specific decimal comma guessing.
@@ -86,8 +84,11 @@ function modeOf(values: number[]): number {
  * detection is reported back so the UI can let the user override it.
  */
 export function parseCsv(text: string, opts: { delimiter?: Delimiter; limitRows?: number; hasHeader?: boolean } = {}): CsvParseResult {
-  const bytes = text.length;
-  if (text.length > CSV_MAX_BYTES) throw new Error(`csv: ${text.length} characters exceeds the ${CSV_MAX_BYTES} limit`);
+  // UTF-8 size, including a BOM if present. Reject an obviously oversized
+  // string first to avoid allocating a second large buffer needlessly.
+  if (text.length > CSV_MAX_BYTES) throw new Error(`csv: input exceeds the ${CSV_MAX_BYTES} byte limit`);
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes > CSV_MAX_BYTES) throw new Error(`csv: input exceeds the ${CSV_MAX_BYTES} byte limit`);
   if (text.includes("\u0000")) throw new Error("csv: input contains NUL bytes; this is not a text file");
   let body = text;
   const hadBom = body.charCodeAt(0) === 0xfeff;
@@ -97,19 +98,22 @@ export function parseCsv(text: string, opts: { delimiter?: Delimiter; limitRows?
   const rows: string[][] = [];
   const errors: string[] = [];
   const limitRows = opts.limitRows ?? CSV_MAX_ROWS;
+  if (!Number.isSafeInteger(limitRows) || limitRows < 0 || limitRows > CSV_MAX_ROWS) throw new Error(`csv: limitRows must be an integer between 0 and ${CSV_MAX_ROWS}`);
   let truncated = false;
 
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
+  let fieldStarted = false;
   let i = 0;
   const n = body.length;
   const pushField = () => { row.push(field); field = ""; };
   const pushRow = () => {
+    if (rows.length >= limitRows) { truncated = true; return false; }
     pushField();
     rows.push(row);
     row = [];
-    if (rows.length > limitRows) { truncated = true; return false; }
+    fieldStarted = false;
     return true;
   };
 
@@ -117,18 +121,24 @@ export function parseCsv(text: string, opts: { delimiter?: Delimiter; limitRows?
     const c = body[i];
     if (inQuotes) {
       if (c === '"') {
-        if (body[i + 1] === '"') { field += '"'; i += 2; continue; }
+        if (body[i + 1] === '"') {
+          field += '"'; i += 2;
+          if (field.length > CSV_MAX_FIELD) throw new Error(`csv: field longer than ${CSV_MAX_FIELD} characters`);
+          continue;
+        }
         inQuotes = false; i++; continue;
       }
       field += c; i++;
       if (field.length > CSV_MAX_FIELD) throw new Error(`csv: field longer than ${CSV_MAX_FIELD} characters`);
       continue;
     }
-    if (c === '"' && field === "") { inQuotes = true; i++; continue; }
+    if (c === '"' && field === "") { fieldStarted = true; inQuotes = true; i++; continue; }
     if (c === '"' && field !== "") {
       // a quote in the middle of an unquoted field is literal, but worth flagging
       if (errors.length < 20) errors.push(`row ${rows.length + 1}: quote inside an unquoted field was kept literally`);
-      field += c; i++; continue;
+      field += c; i++;
+      if (field.length > CSV_MAX_FIELD) throw new Error(`csv: field longer than ${CSV_MAX_FIELD} characters`);
+      continue;
     }
     if (c === delimiter) { pushField(); i++; continue; }
     if (c === "\r") {
@@ -139,6 +149,7 @@ export function parseCsv(text: string, opts: { delimiter?: Delimiter; limitRows?
     }
     if (c === "\n") { i++; if (!pushRow()) break; continue; }
     field += c; i++;
+    if (field.length > CSV_MAX_FIELD) throw new Error(`csv: field longer than ${CSV_MAX_FIELD} characters`);
   }
   if (inQuotes) {
     // Recovery contract: the delimiter that was swallowed by the unclosed quote
@@ -148,9 +159,7 @@ export function parseCsv(text: string, opts: { delimiter?: Delimiter; limitRows?
     const parts = field.split(delimiter);
     if (parts.length > 1) { row.push(parts[0]); for (const extra of parts.slice(1, -1)) row.push(extra); field = parts[parts.length - 1]; }
   }
-  if (field !== "" || row.length > 0) pushRow();
-  // A trailing newline produces one empty row; that is not data.
-  if (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === "") rows.pop();
+  if (!truncated && (fieldStarted || field !== "" || row.length > 0)) pushRow();
 
   const counts = rows.map((r) => r.length);
   const modal = modeOf(counts);
@@ -207,10 +216,11 @@ export function unescapeFormulaCell(cell: string, prefix = "'"): string {
 /** Column width plan for the Spreadsheet's "paste CSV" preview: no cell is silently clipped. */
 export function csvPreview(rows: readonly string[][], maxRows = 20, maxCols = 12): { rows: string[][]; hiddenRows: number; hiddenCols: number; columnWidths: number[] } {
   const shown = rows.slice(0, maxRows).map((r) => r.slice(0, maxCols));
-  const cols = Math.max(0, ...shown.map((r) => r.length));
+  const cols = shown.reduce((max, r) => Math.max(max, r.length), 0);
+  const sourceCols = rows.reduce((max, r) => Math.max(max, r.length), 0);
   const columnWidths = Array.from({ length: cols }, (_, c) => {
     const longest = Math.max(3, ...shown.map((r) => (r[c] ?? "").length));
     return Math.min(40, longest + 1);
   });
-  return { rows: shown, hiddenRows: Math.max(0, rows.length - maxRows), hiddenCols: Math.max(0, cols - maxCols), columnWidths };
+  return { rows: shown, hiddenRows: Math.max(0, rows.length - maxRows), hiddenCols: Math.max(0, sourceCols - maxCols), columnWidths };
 }
