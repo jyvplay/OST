@@ -406,7 +406,7 @@ await test("CSV-05 · ragged rows are counted, not dropped; a field cap is enfor
   throws(() => parseCsv(long), "field cap");
   const preview = csvPreview([["a", "bb"], ["ccc", "d"]], 1, 1);
   eq(preview.hiddenRows, 1, "hidden rows counted");
-  eq(preview.hiddenCols, 0, "hidden columns counted");
+  eq(preview.hiddenCols, 1, "hidden columns counted");
 });
 
 // ── CG-01 colour ────────────────────────────────────────────────────────────
