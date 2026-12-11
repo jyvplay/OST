@@ -381,16 +381,16 @@ await test("CSV-04 · export guards formula injection and the guard is exactly r
   const { text, guarded } = writeCsv([["=1+1", "ok", "@sum"], ["-2", "+3", "plain"]]);
   ok(text.includes("'=1+1"), "leading = is guarded");
   ok(text.includes("'@sum"), "leading @ is guarded");
-  ok(!text.includes("'-2"), "a negative number must stay a number");
+  ok(text.includes("'-2"), "a leading minus is guarded, including numbers");
   // A leading "+" is guarded on purpose: spreadsheets accept "+cmd|..." as a
   // formula, so a signed number has to be quoted to stay data. The cost is one
   // visible apostrophe on a "+3" cell, and `unescapeFormulaCell` reverses it.
   ok(text.includes("'+3"), "leading + is guarded, because it is a live formula prefix");
-  eq(guarded.length, 3, "three cells guarded");
+  eq(guarded.length, 4, "four cells guarded");
   eq(unescapeFormulaCell("'+3"), "+3", "the quote on a signed number is reversible");
   eq(unescapeFormulaCell("'=1+1"), "=1+1", "reversible");
   eq(unescapeFormulaCell("plain"), "plain", "untouched cell");
-  eq(unescapeFormulaCell("'-2"), "'-2", "a hyphen cell is never guarded, so it never reverses");
+  eq(unescapeFormulaCell("'-2"), "-2", "guarded negative number reverses");
   const plain = writeCsv([["=1+1"]], { guardFormulas: false });
   eq(plain.text.trim(), "=1+1", "opt-out is explicit");
   // quoting is minimal but correct
