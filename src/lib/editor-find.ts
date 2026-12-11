@@ -1,24 +1,26 @@
-/**
- * ED-03 — Editor find & replace. Pure string mechanics: matches are literal
- * (never regex, so a query like `a.b` finds only `a.b`), non-overlapping,
- * counted before anything is replaced. An empty query is refused rather than
- * matching at every position, which is how find bars freeze editors.
- */
-export interface FindMatch { index: number; line: number; column: number }
+/** Literal, non-overlapping Editor find/replace. Offsets are UTF-16 offsets in
+ * the original document, never offsets into a case-converted copy. */
+export interface FindMatch { index: number; line: number; column: number; length: number }
+export const EDITOR_FIND_LIMIT = 10_000;
 
 export function findMatches(text: string, query: string, caseSensitive = false): FindMatch[] {
   if (!query) throw new Error("Type something to find first");
-  const hay = caseSensitive ? text : text.toLowerCase();
-  const needle = caseSensitive ? query : query.toLowerCase();
+  // Unicode simple case folding in RegExp preserves original match offsets.
+  // It deliberately does not implement multi-character folds such as ß -> ss.
+  // Escaping makes every query literal, including regex metacharacters.
+  const pattern = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(pattern, caseSensitive ? "gu" : "giu");
   const out: FindMatch[] = [];
-  let from = 0;
-  for (;;) {
-    const index = hay.indexOf(needle, from);
-    if (index < 0) break;
-    const before = text.slice(0, index);
-    out.push({ index, line: before.split("\n").length, column: index - before.lastIndexOf("\n") });
-    from = index + Math.max(1, needle.length);
-    if (out.length >= 10_000) break; // counted and reported, never silently truncated in the UI
+  let line = 1, lineStart = 0, scanned = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    if (out.length === EDITOR_FIND_LIMIT) throw new Error(`More than ${EDITOR_FIND_LIMIT} matches; narrow the search before replacing`);
+    // Each prefix is scanned at most once, including text between matches.
+    for (let i = scanned; i < match.index; i++) {
+      if (text.charCodeAt(i) === 10) { line++; lineStart = i + 1; }
+    }
+    scanned = match.index;
+    out.push({ index: match.index, line, column: match.index - lineStart + 1, length: match[0].length });
   }
   return out;
 }
@@ -26,13 +28,25 @@ export function findMatches(text: string, query: string, caseSensitive = false):
 export function replaceAll(text: string, query: string, replacement: string, caseSensitive = false): { text: string; count: number } {
   const matches = findMatches(text, query, caseSensitive);
   if (!matches.length) return { text, count: 0 };
-  let out = "";
+  const parts: string[] = [];
   let cursor = 0;
   for (const m of matches) {
-    out += text.slice(cursor, m.index) + replacement;
-    cursor = m.index + query.length;
+    parts.push(text.slice(cursor, m.index), replacement);
+    cursor = m.index + m.length;
   }
-  return { text: out + text.slice(cursor), count: matches.length };
+  parts.push(text.slice(cursor));
+  return { text: parts.join(""), count: matches.length };
+}
+
+/** Replace an exactly selected match; otherwise retain the historical first-match
+ * behavior. The caller can restore the returned caret after updating its buffer. */
+export function replaceSelectedOrFirst(text: string, query: string, replacement: string, start: number, end: number, caseSensitive = false): { text: string; count: number; index: number; caret: number } {
+  const matches = findMatches(text, query, caseSensitive);
+  if (!matches.length) return { text, count: 0, index: 0, caret: start };
+  const selected = matches.findIndex((m) => m.index === start && m.index + m.length === end);
+  const index = selected < 0 ? 0 : selected;
+  const match = matches[index];
+  return { text: text.slice(0, match.index) + replacement + text.slice(match.index + match.length), count: matches.length, index: index + 1, caret: match.index + replacement.length };
 }
 
 /** Replace only the nth match (1-based, as shown in the find bar). */
@@ -40,5 +54,5 @@ export function replaceOne(text: string, query: string, replacement: string, n: 
   const matches = findMatches(text, query, caseSensitive);
   const m = matches[n - 1];
   if (!m) return { text, count: 0 };
-  return { text: text.slice(0, m.index) + replacement + text.slice(m.index + query.length), count: matches.length };
+  return { text: text.slice(0, m.index) + replacement + text.slice(m.index + m.length), count: matches.length };
 }
