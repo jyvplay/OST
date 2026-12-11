@@ -14,7 +14,7 @@ import { Badge, Btn } from "../ui";
  *   • Autosaves 0.5 s after an edit through the VFS safe-save path; Undo restores the previous book (20 steps).
  *   • Duplicates are found by shared e-mail, phone (last 10 digits) or identical name, and merged without loss.
  *   • Import: .vcf from the computer, or the Contact Picker API where the browser has it (Chrome on Android);
- *     elsewhere the button is disabled and says why. Export: .vcf and CSV (CSV-injection guarded).
+ *     elsewhere the button is disabled and says why. Export: .vcf and CSV (best-effort formula prefix, not a security guarantee).
  *   • Keyboard: the list is buttons in a labelled list; Enter opens, E edits, Delete deletes, Esc cancels editing.
  */
 const BOOK = "/Contacts/contacts.vcf";
@@ -197,7 +197,7 @@ export default function ContactsModule({ win }: ModuleProps) {
         <Btn data-testid="ct-export-csv" disabled={!list?.length} onClick={async () => {
           const csv = C.toCsv(sorted); const dst = path.replace(/[^/]+$/, "contacts-export.csv");
           await post("/api/fs", { op: "write", path: dst, content: csv, mime: "text/csv", reason: "contacts-export" });
-          download("contacts.csv", csv, "text/csv"); shell.bumpRefresh(); shell.toast(`Exported ${sorted.length} contact(s) to ${dst}`, "ok");
+          download("contacts.csv", csv, "text/csv"); shell.bumpRefresh(); shell.toast(`Exported ${sorted.length} contact(s) to ${dst}. Formula-like values are prefixed; spreadsheet protection is not guaranteed.`, "info");
         }}>Export CSV</Btn>
         <Btn data-testid="ct-dupes" onClick={() => { setView(view === "dupes" ? "card" : "dupes"); setDraft(null); }} variant={view === "dupes" ? "primary" : "default"}>
           Duplicates{dupes.length ? ` (${dupes.length})` : ""}

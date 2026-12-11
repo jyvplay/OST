@@ -142,7 +142,7 @@ await test("search (accents, tokens, phone digits), sort/letters, CSV export wit
   const evil = { ...C.emptyContact("e"), fn: "=HYPERLINK(\"http://x\")", note: "@SUM(1)", tels: [{ value: "+1 919 555 0100", types: [] }, { value: "-12", types: [] }], title: "a,b \"q\"" };
   const csv = C.toCsv([evil]).split("\r\n")[1];
   ok(csv.startsWith(`"'=HYPERLINK(""http://x"")"`), `formula guarded: ${csv}`);
-  ok(csv.includes(",'@SUM(1)") && csv.includes(",+1 919 555 0100,-12,"), `phone-like values exempt, @ guarded: ${csv}`);
+  ok(csv.includes(",'@SUM(1)") && csv.includes(",'+1 919 555 0100,'-12,"), `signed phone-like values and @ guarded: ${csv}`);
   ok(csv.includes(`"a,b ""q"""`), "RFC 4180 quoting");
   const p = C.fromPicker({ name: ["Kai"], email: ["kai@x.org"], tel: ["+44 20 7946 0958"], address: [{ addressLine: ["1 Way", "Flat 2"], city: "London", postalCode: "E1", country: "GB" }] }, "p1");
   eq([p.fn, p.emails[0].value, p.tels[0].value, p.adrs[0].street, p.adrs[0].locality], ["Kai", "kai@x.org", "+44 20 7946 0958", "1 Way, Flat 2", "London"], "picker mapping");

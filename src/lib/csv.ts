@@ -1,3 +1,5 @@
+import { needsCsvFormulaPrefix } from "./csv-formula";
+
 /**
  * TT139 (FF-75) — RFC 4180 CSV/TSV reader and writer that survives real files.
  *
@@ -15,7 +17,7 @@
  *  - delimiter auto-detection that scores candidates on *consistency of field
  *    count per row* rather than on frequency, because a text column full of
  *    semicolons otherwise wins,
- *  - a limited spreadsheet formula guard on export; see INJECTION_PREFIX for
+ *  - a limited spreadsheet formula guard on export; see csv-formula.ts for
  *    the known gaps. It is not a comprehensive spreadsheet security boundary.
  *
  * Deliberately not implemented: type inference (dates/numbers stay strings),
@@ -169,15 +171,6 @@ export function parseCsv(text: string, opts: { delimiter?: Delimiter; limitRows?
 }
 
 /**
- * A cell opens a formula in a spreadsheet when it starts with `=`, `+`, `@`, a
- * tab or a carriage return. A leading `-` is *not* included: `-2` and `-0.5` are
- * ordinary signed numbers, and prefixing them turns a valid dataset into text.
- * The unguarded residual risk is a cell such as `-1+cmd|' /C calc'!A0`, which is
- * reported by `writeCsv(...).guarded` audits rather than silently rewritten.
- */
-const INJECTION_PREFIX = /^[=+@\t\r]/;
-
-/**
  * Serialise. Every value is quoted only when needed, quotes are doubled, and
  * formula-looking cells are prefixed with a single quote unless
  * `guardFormulas: false`. The prefix is recorded in `guarded` so the caller can
@@ -196,10 +189,8 @@ export function writeCsv(
   rows.forEach((row, r) => {
     const cells = row.map((v, c) => {
       let s = v === null || v === undefined ? "" : String(v);
-      if (guard && INJECTION_PREFIX.test(s)) { s = prefix + s; guarded.push({ row: r, col: c }); }
-      // Quote only when the format requires it. Leading whitespace is preserved
-      // by quoting *without* applying the injection prefix — conflating the two
-      // is what made " -2" and "-2" behave differently for no reason.
+      if (guard && needsCsvFormulaPrefix(s)) { s = prefix + s; guarded.push({ row: r, col: c }); }
+      // CSV quoting preserves field boundaries; it is not a formula defense.
       const needsQuotes = s.includes(delim) || s.includes('"') || s.includes("\n") || s.includes("\r") || s.length !== s.trimStart().length;
       return needsQuotes ? `"${s.replace(/"/g, '""')}"` : s;
     });
@@ -210,7 +201,7 @@ export function writeCsv(
 
 /** Reverse the injection guard for exactly one cell. */
 export function unescapeFormulaCell(cell: string, prefix = "'"): string {
-  return cell.startsWith(prefix) && INJECTION_PREFIX.test(cell.slice(prefix.length)) ? cell.slice(prefix.length) : cell;
+  return cell.startsWith(prefix) && needsCsvFormulaPrefix(cell.slice(prefix.length)) ? cell.slice(prefix.length) : cell;
 }
 
 /** Column width plan for the Spreadsheet's "paste CSV" preview: no cell is silently clipped. */

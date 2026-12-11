@@ -1,3 +1,5 @@
+import { needsCsvFormulaPrefix } from "./csv-formula";
+
 /**
  * Contacts engine (TT24, PR-05 / CN-*). Pure and hook-free: shared by the Contacts module and the Node test suites.
  *
@@ -427,10 +429,10 @@ export function upcomingBirthdays(list: Contact[], today: string, days: number):
   return out.sort((a, b) => a.inDays - b.inDays || a.fn.localeCompare(b.fn));
 }
 
-/** RFC 4180 field with the CSV-injection guard; values made only of digits, spaces and ()+-. are phone-like and exempt. */
+/** RFC 4180 field with a best-effort spreadsheet formula prefix. */
 export function csvField(v: string): string {
   let s = v;
-  if (/^[=+\-@\t\r]/.test(s) && !/^[+\-]?[\d\s().-]+$/.test(s)) s = `'${s}`;
+  if (needsCsvFormulaPrefix(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export const CSV_HEADER = ["Name", "Given Name", "Family Name", "Nickname", "Organization", "Title", "E-mail 1", "E-mail 2", "Phone 1", "Phone 2", "Address", "Birthday", "Categories", "Notes"];
